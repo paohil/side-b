@@ -1,89 +1,120 @@
 rules_version = '2';
+// Side B. Paste this whole file into Firebase Console > Firestore Database > Rules, then press Publish.
+// Everything a person can read or change is decided here, on Google's side. The page repeats the same checks only to be polite.
 service cloud.firestore {
   match /databases/{database}/documents {
-    // A shared room. Whoever has its link can open it; nobody can list rooms.
-    // Curses and slurs. The page checks a longer list, this stops the worst of them for good.
-    function kind(t) { return !t.lower().matches('(?s).*(THE_WORD_LIST).*'); }
 
+    // ---- shared helpers
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function incoming() { return request.resource.data; }
+
+    // Rooms made before the launch call the field "owner". Both names hold the uid that made the room.
+    function ownerOf(d) { return d.get('ownerUid', d.get('owner', '')); }
+    function theRoom(room) { return get(/databases/$(database)/documents/rooms/$(room)).data; }
+    function hosts(room) { return signedIn() && ownerOf(theRoom(room)) == me(); }
+    function open(room) { return theRoom(room).get('allowNotes', true) == true; }
+
+    function only(keys) { return incoming().keys().hasOnly(keys) && incoming().keys().hasAll(keys); }
+    function shortText(v, most) { return v is string && v.size() <= most; }
+    function between(v, low, high) { return v is int && v >= low && v <= high; }
+    // Times are milliseconds. A clock may be ten minutes off, not more.
+    function recent(v) { return v is int && v > request.time.toMillis() - 600000 && v < request.time.toMillis() + 600000; }
+    // Curses and slurs. The page checks a longer list, this stops the worst of them for good.
+    // The words are written as character codes, so nobody has to read them here.
+    function kind(t) { return !t.lower().matches('(?s).*(\\x66\\x75\\x63\\x6b|\\x6e\\x69\\x67\\x67\\x65\\x72|\\x6e\\x69\\x67\\x67\\x61|\\x66\\x61\\x67\\x67\\x6f\\x74|\\x70\\x75\\x74\\x61\\x6e\\x67 ?\\x69\\x6e\\x61|\\x74\\x61\\x6e\\x67 ?\\x69\\x6e\\x61).*'); }
+    function visitorName(v) { return shortText(v, 24) && kind(v); }
+
+    // ---- a shared room. Whoever has its link can open it, and nobody can list rooms.
+    // The records are packed into one text of at most 30,000 characters, about 100 records, well under a 500 record cap.
     match /rooms/{room} {
-      function owns() { return request.auth != null && resource.data.owner == request.auth.uid; }
       function fine() {
-        let d = request.resource.data;
-        return request.auth != null && d.keys().hasOnly(['owner', 'data', 'at']) && d.keys().hasAll(['owner', 'data', 'at'])
-          && d.owner == request.auth.uid && d.data is string && d.data.size() > 2 && d.data.size() <= 30000 && d.at is int;
+        let d = incoming();
+        return signedIn() && d.keys().hasOnly(['ownerUid', 'owner', 'data', 'at', 'allowNotes']) && d.keys().hasAll(['data', 'at'])
+          && ownerOf(d) == me() && (!('owner' in d) || d.owner == me())
+          && d.data is string && d.data.size() > 2 && d.data.size() <= 30000 && d.at is int && d.get('allowNotes', true) is bool;
       }
       allow get: if true;
       allow create: if room.matches('^[a-z0-9]{6,16}$') && fine();
-      allow update: if owns() && fine();
-      allow delete: if owns();
+      allow update: if signedIn() && ownerOf(resource.data) == me() && fine();
+      allow delete: if signedIn() && ownerOf(resource.data) == me();
 
-      // One note for each visitor, under the visitor's own id. Only the owner and the writer can read it or take it down.
-      match /notes/{who} {
-        function host() { return request.auth != null && get(/databases/$(database)/documents/rooms/$(room)).data.owner == request.auth.uid; }
-        function writer() { return request.auth != null && request.auth.uid == who; }
-        function tidy() {
-          let d = request.resource.data;
-          return d.keys().hasOnly(['from', 'text', 'c', 'at']) && d.keys().hasAll(['from', 'text', 'c', 'at'])
-            && d.from is string && d.from.size() <= 24 && d.text is string && d.text.size() > 0 && d.text.size() <= 140
-            && kind(d.text) && kind(d.from) && d.c is int && d.c >= 0 && d.c <= 3 && d.at is int
-            && d.at > request.time.toMillis() - 600000 && d.at < request.time.toMillis() + 600000;
+      // Sticky notes. A visitor has five places in a room: their own uid, then uid_1 to uid_4.
+      // They can fill or rewrite those. Only the room's owner can take a note down or read everybody's.
+      match /notes/{note} {
+        function mine() { return signedIn() && note in [me(), me() + '_1', me() + '_2', me() + '_3', me() + '_4']; }
+        function fine() {
+          let d = incoming();
+          return only(['from', 'text', 'c', 'at']) && visitorName(d.from) && shortText(d.text, 140) && d.text.size() > 0
+            && kind(d.text) && between(d.c, 0, 3) && recent(d.at);
         }
-        allow read, delete: if writer() || host();
-        allow create, update: if writer() && tidy() && exists(/databases/$(database)/documents/rooms/$(room));
+        allow read: if hosts(room) || mine();
+        allow create, update: if mine() && fine() && open(room);
+        allow delete: if hosts(room);
       }
 
-      // Who came by, and what they gave the display (d) and the collection (c). Only the owner and the visitor can read it.
-      match /visits/{who} {
-        function host() { return request.auth != null && get(/databases/$(database)/documents/rooms/$(room)).data.owner == request.auth.uid; }
-        function writer() { return request.auth != null && request.auth.uid == who; }
-        function tidy() {
-          let d = request.resource.data;
-          return d.keys().hasOnly(['from', 'at', 'd', 'c']) && d.keys().hasAll(['from', 'at', 'd', 'c'])
-            && d.from is string && d.from.size() <= 24 && kind(d.from) && d.d is int && d.d >= 0 && d.d <= 5 && d.c is int && d.c >= 0 && d.c <= 5
-            && d.at is int && d.at > request.time.toMillis() - 600000 && d.at < request.time.toMillis() + 600000;
+      // Ratings. One document for each visitor, under their own uid, so nobody can vote twice. Whole numbers from 1 to 5.
+      match /ratings/{visitor} {
+        function fine() {
+          let d = incoming();
+          return d.keys().hasOnly(['display', 'collection', 'from', 'at']) && d.keys().hasAll(['from', 'at']) && d.keys().hasAny(['display', 'collection'])
+            && between(d.get('display', 1), 1, 5) && between(d.get('collection', 1), 1, 5) && visitorName(d.from) && recent(d.at);
         }
-        allow read, delete: if writer() || host();
-        allow create, update: if writer() && tidy() && exists(/databases/$(database)/documents/rooms/$(room));
+        allow read: if hosts(room) || (signedIn() && me() == visitor);
+        allow create, update: if signedIn() && me() == visitor && fine() && open(room);
+        allow delete: if hosts(room);
       }
 
-      // Listening together: what is on, and since when. The owner opens and ends it, everyone in the room can change the record.
-      match /live/{now} {
-        function host() { return request.auth != null && get(/databases/$(database)/documents/rooms/$(room)).data.owner == request.auth.uid; }
-        function tidy() {
-          let d = request.resource.data;
-          return now == 'now' && d.keys().hasOnly(['by', 's', 'r', 'n', 'tn', 'on', 't', 'e', 'ew', 'ea'])
-            && d.keys().hasAll(['by', 's', 'r', 'n', 'tn', 'on', 't', 'e', 'ew', 'ea'])
-            && d.by is string && d.by.size() <= 128 && d.s is string && d.s.size() <= 16 && d.r is string && d.r.size() <= 420 && d.tn is string && d.tn.size() <= 120
-            && d.n is int && d.on is int && d.t is int && d.e is int && d.e >= 0 && d.e <= 3 && d.ew is string && d.ew.size() <= 128 && d.ea is int;
-        }
-        allow get: if request.auth != null;
-        allow create: if host() && tidy();
-        allow update: if request.auth != null && tidy();
-        allow delete: if host();
+      // Who came by, and when. Only the owner and that visitor can read it.
+      match /visits/{visitor} {
+        allow read: if hosts(room) || (signedIn() && me() == visitor);
+        allow create, update: if signedIn() && me() == visitor && only(['from', 'at']) && visitorName(incoming().from) && recent(incoming().at)
+          && exists(/databases/$(database)/documents/rooms/$(room));
+        allow delete: if hosts(room);
       }
 
-      // Who is in the room right now, while people listen together.
-      match /here/{who} {
-        function host() { return request.auth != null && get(/databases/$(database)/documents/rooms/$(room)).data.owner == request.auth.uid; }
-        function writer() { return request.auth != null && request.auth.uid == who; }
-        function tidy() {
-          let d = request.resource.data;
-          return d.keys().hasOnly(['from', 'l', 'at']) && d.keys().hasAll(['from', 'l', 'at'])
-            && d.from is string && d.from.size() <= 24 && kind(d.from) && d.l is string && d.l.size() <= 400
-            && d.at is int && d.at > request.time.toMillis() - 600000 && d.at < request.time.toMillis() + 600000;
+      // Listening together, one document called "now": the host and one guest.
+      match /live/{doc} {
+        function was(key, other) { return resource.data.get(key, other); }
+        function fine() {
+          let d = incoming();
+          return doc == 'now' && only(['trackId', 'trackIdx', 'isPlaying', 'startedAtServerTimestamp', 'hostUid', 'guestUid', 'updatedAt', 'react'])
+            && shortText(d.trackId, 560) && between(d.trackIdx, 0, 200) && d.isPlaying is bool
+            && d.startedAtServerTimestamp is int && d.startedAtServerTimestamp >= 0 && d.startedAtServerTimestamp < request.time.toMillis() + 600000
+            && shortText(d.hostUid, 128) && shortText(d.guestUid, 128) && d.guestUid != d.hostUid
+            && d.react is string && d.react.matches('^([0-3][hg][0-9]{13})?$');
         }
-        allow read: if request.auth != null;
-        allow delete: if writer() || host();
-        allow create, update: if writer() && tidy() && exists(/databases/$(database)/documents/rooms/$(room)/live/now);
+        // The guest's place: whoever sits there can leave, the host can free it, and somebody new can take it only while it is empty.
+        function seat() {
+          return incoming().guestUid == was('guestUid', '') || (incoming().guestUid == '' && me() in [was('hostUid', ''), was('guestUid', '')])
+            || (was('guestUid', '') == '' && incoming().guestUid == me());
+        }
+        allow get: if signedIn();
+        allow create: if hosts(room) && fine() && incoming().hostUid == me() && incoming().guestUid == '' && recent(incoming().updatedAt);
+        allow update: if signedIn() && fine() && seat() && incoming().hostUid == was('hostUid', me())
+          && (hosts(room) || me() in [was('guestUid', ''), incoming().guestUid])
+          && (recent(incoming().updatedAt) || incoming().updatedAt == was('updatedAt', 0));
+        allow delete: if hosts(room);
+      }
+
+      // The name and clothes of the two people listening, so they can be drawn on the couch.
+      match /here/{person} {
+        function seated() {
+          let now = get(/databases/$(database)/documents/rooms/$(room)/live/now).data;
+          return me() in [now.hostUid, now.guestUid];
+        }
+        allow read: if signedIn();
+        allow create, update: if signedIn() && me() == person && only(['from', 'l', 'at']) && visitorName(incoming().from)
+          && shortText(incoming().l, 400) && recent(incoming().at) && seated();
+        allow delete: if (signedIn() && me() == person) || hosts(room);
       }
     }
 
-    // A signed-in person's own copy of their room, so it opens on another device. Nobody else can read it.
-    match /users/{who} {
-      function self() { return request.auth != null && request.auth.uid == who && request.auth.token.firebase.sign_in_provider != 'anonymous'; }
+    // ---- a signed-in person's own copy of their room, so it opens on another device. Nobody else can read it.
+    match /users/{person} {
+      function self() { return signedIn() && me() == person && request.auth.token.firebase.sign_in_provider != 'anonymous'; }
       allow get, delete: if self();
-      allow create, update: if self() && request.resource.data.keys().hasOnly(['data', 'at']) && request.resource.data.data is string
-        && request.resource.data.data.size() > 1 && request.resource.data.data.size() <= 900000 && request.resource.data.at is int;
+      allow create, update: if self() && only(['data', 'at']) && shortText(incoming().data, 900000) && incoming().data.size() > 1 && incoming().at is int;
     }
   }
 }
