@@ -1,0 +1,33 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // A shared room. Whoever has its link can open it; nobody can list rooms.
+    match /rooms/{room} {
+      function owns() { return request.auth != null && resource.data.owner == request.auth.uid; }
+      function fine() {
+        let d = request.resource.data;
+        return request.auth != null && d.keys().hasOnly(['owner', 'data', 'at']) && d.keys().hasAll(['owner', 'data', 'at'])
+          && d.owner == request.auth.uid && d.data is string && d.data.size() > 2 && d.data.size() <= 30000 && d.at is int;
+      }
+      allow get: if true;
+      allow create: if room.matches('^[a-z0-9]{6,16}$') && fine();
+      allow update: if owns() && fine();
+      allow delete: if owns();
+
+      // One note for each visitor, under the visitor's own id. Only the owner and the writer can read it or take it down.
+      match /notes/{who} {
+        function host() { return request.auth != null && get(/databases/$(database)/documents/rooms/$(room)).data.owner == request.auth.uid; }
+        function writer() { return request.auth != null && request.auth.uid == who; }
+        function tidy() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['from', 'text', 'c', 'at']) && d.keys().hasAll(['from', 'text', 'c', 'at'])
+            && d.from is string && d.from.size() <= 24 && d.text is string && d.text.size() > 0 && d.text.size() <= 140
+            && d.c is int && d.c >= 0 && d.c <= 3 && d.at is int
+            && d.at > request.time.toMillis() - 600000 && d.at < request.time.toMillis() + 600000;
+        }
+        allow read, delete: if writer() || host();
+        allow create, update: if writer() && tidy() && exists(/databases/$(database)/documents/rooms/$(room));
+      }
+    }
+  }
+}
