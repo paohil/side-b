@@ -2,6 +2,9 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // A shared room. Whoever has its link can open it; nobody can list rooms.
+    // Curses and slurs. The page checks a longer list, this stops the worst of them for good.
+    function kind(t) { return !t.lower().matches('(?s).*(THE_WORD_LIST).*'); }
+
     match /rooms/{room} {
       function owns() { return request.auth != null && resource.data.owner == request.auth.uid; }
       function fine() {
@@ -22,12 +25,65 @@ service cloud.firestore {
           let d = request.resource.data;
           return d.keys().hasOnly(['from', 'text', 'c', 'at']) && d.keys().hasAll(['from', 'text', 'c', 'at'])
             && d.from is string && d.from.size() <= 24 && d.text is string && d.text.size() > 0 && d.text.size() <= 140
-            && d.c is int && d.c >= 0 && d.c <= 3 && d.at is int
+            && kind(d.text) && kind(d.from) && d.c is int && d.c >= 0 && d.c <= 3 && d.at is int
             && d.at > request.time.toMillis() - 600000 && d.at < request.time.toMillis() + 600000;
         }
         allow read, delete: if writer() || host();
         allow create, update: if writer() && tidy() && exists(/databases/$(database)/documents/rooms/$(room));
       }
+
+      // Who came by, and what they gave the display (d) and the collection (c). Only the owner and the visitor can read it.
+      match /visits/{who} {
+        function host() { return request.auth != null && get(/databases/$(database)/documents/rooms/$(room)).data.owner == request.auth.uid; }
+        function writer() { return request.auth != null && request.auth.uid == who; }
+        function tidy() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['from', 'at', 'd', 'c']) && d.keys().hasAll(['from', 'at', 'd', 'c'])
+            && d.from is string && d.from.size() <= 24 && kind(d.from) && d.d is int && d.d >= 0 && d.d <= 5 && d.c is int && d.c >= 0 && d.c <= 5
+            && d.at is int && d.at > request.time.toMillis() - 600000 && d.at < request.time.toMillis() + 600000;
+        }
+        allow read, delete: if writer() || host();
+        allow create, update: if writer() && tidy() && exists(/databases/$(database)/documents/rooms/$(room));
+      }
+
+      // Listening together: what is on, and since when. The owner opens and ends it, everyone in the room can change the record.
+      match /live/{now} {
+        function host() { return request.auth != null && get(/databases/$(database)/documents/rooms/$(room)).data.owner == request.auth.uid; }
+        function tidy() {
+          let d = request.resource.data;
+          return now == 'now' && d.keys().hasOnly(['by', 's', 'r', 'n', 'tn', 'on', 't', 'e', 'ew', 'ea'])
+            && d.keys().hasAll(['by', 's', 'r', 'n', 'tn', 'on', 't', 'e', 'ew', 'ea'])
+            && d.by is string && d.by.size() <= 128 && d.s is string && d.s.size() <= 16 && d.r is string && d.r.size() <= 420 && d.tn is string && d.tn.size() <= 120
+            && d.n is int && d.on is int && d.t is int && d.e is int && d.e >= 0 && d.e <= 3 && d.ew is string && d.ew.size() <= 128 && d.ea is int;
+        }
+        allow get: if request.auth != null;
+        allow create: if host() && tidy();
+        allow update: if request.auth != null && tidy();
+        allow delete: if host();
+      }
+
+      // Who is in the room right now, while people listen together.
+      match /here/{who} {
+        function host() { return request.auth != null && get(/databases/$(database)/documents/rooms/$(room)).data.owner == request.auth.uid; }
+        function writer() { return request.auth != null && request.auth.uid == who; }
+        function tidy() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['from', 'l', 'at']) && d.keys().hasAll(['from', 'l', 'at'])
+            && d.from is string && d.from.size() <= 24 && kind(d.from) && d.l is string && d.l.size() <= 400
+            && d.at is int && d.at > request.time.toMillis() - 600000 && d.at < request.time.toMillis() + 600000;
+        }
+        allow read: if request.auth != null;
+        allow delete: if writer() || host();
+        allow create, update: if writer() && tidy() && exists(/databases/$(database)/documents/rooms/$(room)/live/now);
+      }
+    }
+
+    // A signed-in person's own copy of their room, so it opens on another device. Nobody else can read it.
+    match /users/{who} {
+      function self() { return request.auth != null && request.auth.uid == who && request.auth.token.firebase.sign_in_provider != 'anonymous'; }
+      allow get, delete: if self();
+      allow create, update: if self() && request.resource.data.keys().hasOnly(['data', 'at']) && request.resource.data.data is string
+        && request.resource.data.data.size() > 1 && request.resource.data.data.size() <= 900000 && request.resource.data.at is int;
     }
   }
 }
