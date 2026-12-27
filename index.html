@@ -161,6 +161,7 @@ details>summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 #now{transition:opacity .3s}.unw9 #now{opacity:0;pointer-events:none}
 .x9{width:44px;min-height:44px;padding:0;font-size:24px;font-weight:400;line-height:1;background:none}#acw{font-size:14px;text-align:center}#acw:empty{display:none}#act{display:grid;justify-items:center}#act[hidden]{display:none}
 .x9{margin-right:-12px}#acw{white-space:pre-line}
+@media(max-height:500px) and (orientation:landscape){#gift{justify-self:end;width:min(350px,46vw);margin-right:max(12px,var(--sr))}}
 
 </style></head><body class="v-home simple"><i id="safe" aria-hidden="true"></i>
 <canvas id="c" aria-label="Your listening room in 3D"></canvas>
@@ -1564,7 +1565,7 @@ if(SIMPLE){document.body.classList.add('simple');
  drawEdit=()=>{$('edit').classList.remove('ask6');$('eh').textContent='Vinyl color';$('edb').textContent='';$('edb').append(pressing4(edD))};
  /* ---- one record waiting by the shelf: a friend's gift first, otherwise tonight's record. It is R[-1]: it plays like any other, and no list, count or save ever sees it ---- */
  const K9=k=>'sideb_pub_v1_'+k,day9=()=>{const d=new Date();return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)},has9=r=>R.some(x=>x!=r&&same(x.a)==same(r.a)&&same(x.t)==same(r.t)),from9=n=>n?`From ${n}`:'From a friend';
- const FLOOR=V(-1.95,1.62,2.55),LEAN=Q(-.2,0,0).multiply(Q(0,-Math.PI/2,0)),STAGE=V(0,10.55,2.1);
+ const FLOOR=V(-1.95,1.62,2.55),LEAN=Q(-.2,0,0).multiply(Q(0,-Math.PI/2,0)),/* a wide screen sees the turntable closer, so there the gift stands beside it */STAGE=()=>wide()/tall()>.8?V(-2.1,9.45,.3):V(0,10.55,2.1);
  /* the album travels inside the link, so sending and opening one asks the database nothing */
  const giftOf=d=>{if(!Array.isArray(d)||d[0]!=1||!Array.isArray(d[2]))return null;const[a,t,fin,col,col2,am,s,g,y,art,dz]=d[2],o={a:word5(a,200),t:word5(t,200),fin:FINS[fin],col,col2,am:num5(am),dz:num5(dz),s,g:own5(GEN,g)?g:'pop',ge:true,y:num5(y),art:artIn(art)};if(!o.am&&!o.dz&&(rude5(o.t)||rude5(o.a)))return null;const r=rec5(o);return r&&{r,from:nice5(word5(d[1],24))}};
  const giftLink=r=>{const q=[r.a,r.t,FINS.indexOf(r.fin),r.col==BLACK?0:r.col,r.col2||0,r.am,r.s,r.g,r.y,artOut(r.art),r.dz];while(q.length>2&&!q[q.length-1])q.pop();return page5()+'#g='+pack5([1,ME.name,q])};
@@ -1585,7 +1586,7 @@ if(SIMPLE){document.body.classList.add('simple');
  seat9=()=>{const b=$('door');if(b.hidden||!on9||scene!='home')return;const p=on9.r.home,q=V(p.x,.02,p.z+.5).project(cam),w=b.offsetWidth;b.style.transform=`translate(${Math.max(10,Math.min(wide()-w-10,(q.x+1)/2*wide()-w/2)).toFixed(1)}px,${/* a short screen: above the buttons, over the sleeve */Math.min((1-q.y)/2*tall()+4,tall()-document.querySelector('footer').offsetHeight-b.offsetHeight-8).toFixed(1)}px)`};
  SPOT.door={b:()=>on9&&!staged&&cur!=on9.r&&on9.r.m.visible?around(on9.r.m,.12):null,n:()=>on9?.wrap?'Unwrap it':'Play it',go:()=>{if(!on9)return;if(on9.wrap)return stage9();if(!on9.gift)trackOnce('tonight_played');play(-1)}};$('door').onclick=()=>SPOT.door.go();
  /* the wrapped record stands in front of the turntable until somebody unwraps it */
- const stage9=ms=>{const x=on9;if(!x||staged)return;if(!$('now').hidden)putBack(true);staged=true;$('gifth').textContent=`${x.from||'A friend'} sent you a record`;$('gift').hidden=false;document.body.classList.toggle('new9',!opened);x.r.mid=(x.r.mid||0)+1;fly('deck',ms);mv(x.r.m,STAGE,FRONT,ms??900,2)};
+ const stage9=ms=>{const x=on9;if(!x||staged)return;if(!$('now').hidden)putBack(true);staged=true;$('gifth').textContent=`${x.from||'A friend'} sent you a record`;$('gift').hidden=false;document.body.classList.toggle('new9',!opened);x.r.mid=(x.r.mid||0)+1;fly('deck',ms);mv(x.r.m,STAGE(),FRONT,ms??900,2)};
  const unwrap9=()=>{const x=on9;if(!staged||!x?.w)return;staged=false;x.wrap=false;$('gift').hidden=true;const{w,halves,rib}=x.w;x.w=null;trackOnce('gift_opened');/* the card keeps the secret until the paper is off */document.body.classList.add('unw9');if(has9(x.r))keepGift(null);else keepGift(x.gift,day9());speck(.5,k=>Math.random()<.5?Math.sin(k*Math.PI):.1,'bandpass',2600,1500,.8,.5);
   x.r.out=(async()=>{await go(260,t=>{rib.scale.set(1,1-t*.98,1-t*.98);rib.position.x=t*.6});rib.visible=false;await go(620,t=>{halves.forEach((h,i)=>{const s=i?1:-1;h.position.set(t*.9,-t*t*3.2,s*(.83+t*1.9));h.rotation.set(s*t*.9,0,s*t*.5);h.scale.setScalar(1-t*.55)})});document.body.classList.remove('unw9');x.r.m.remove(w);w.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()});await go(420,()=>{})})();play(-1)};
  $('giftg').onclick=unwrap9;{const tap=$('c').onclick;$('c').onclick=e=>{if(!staged)return tap(e);if(moved>10)return;rayAt(e);if(ray.ray.intersectsBox(around(on9.r.m,.1)))unwrap9()}}
