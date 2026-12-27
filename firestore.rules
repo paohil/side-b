@@ -110,6 +110,16 @@ service cloud.firestore {
       }
     }
 
+    // ---- usernames. Typing one finds that person's room. Nobody can list them, and only the account with that
+    // username can point it at a room, which has to be their own shared room.
+    match /names/{name} {
+      function holder() { return signedIn() && request.auth.token.get('email', '') == name + '@side-b.invalid'; }
+      allow get: if true;
+      allow create, update: if holder() && name.matches('^[a-z0-9._-]{3,20}$') && only(['room', 'at'])
+        && incoming().room is string && incoming().room.matches('^[a-z0-9]{6,16}$') && hosts(incoming().room) && incoming().at is int;
+      allow delete: if holder();
+    }
+
     // ---- a signed-in person's own copy of their room, so it opens on another device. Nobody else can read it.
     match /users/{person} {
       function self() { return signedIn() && me() == person && request.auth.token.firebase.sign_in_provider != 'anonymous'; }

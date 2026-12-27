@@ -1513,7 +1513,7 @@ if(SIMPLE){document.body.classList.add('simple');
  $('again').onclick=()=>toShelf();
  const words0=words;words=()=>{words0();if(!away)$('hint').hidden=true;if(scene=='shelf'&&focus<0)$('sub').textContent=plenty(R.length);if(scene=='play'&&!away&&!silent())$('sub').textContent='';$('seek').hidden=R.length<13;$('bar').hidden=$('seek').hidden&&$('allb').hidden};
  /* the room's own row, top left: save it, or once that is done, log out or delete it. And visit a friend by username */
- const VISIT7=false;/* true once the database rule for usernames is published */
+ const VISIT7=true;/* needs the names rule in firestore.rules to be published */
  const row7=mk('div'),b7=(id,t,fn)=>{const b=mk('button','',t);b.id=id;b.type='button';b.onclick=fn;row7.append(b);return b},mine7=()=>{const m=acMail();return m&&!acOut?m:''},own7=()=>{const m=mine7();return m.endsWith(AT6)?name6(m):''},NAMED='sideb_pub_v1_named';row7.id='row7';row7.hidden=true;document.querySelector('header').prepend(row7);
  const wipe7=say=>{leaving=true;for(const k of[...KEEP,...CACHE,NAMED,'sideb_pub_v1_auth','sideb_pub_v1_sync'])store.set(k,null);sess.set('sideb_pub_v1_hi',say);location.replace(location.pathname)};
  const sv7=b7('sv7','Save my room',()=>{const m=acMail();openAcct(!m);if(m){$('ace').value=name6(m);mail6()}});
